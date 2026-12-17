@@ -158,6 +158,7 @@
         let pollingInterval = null;
         let peers = {}; // { peerId: { name, pc, dc, status } }
         let selectedPeerId = null;
+        const processedSignals = new Set(); // Mencegah sinyal GAS diproses berulang kali
 
         // UI Elements
         const myDeviceNameEl = document.getElementById("myDeviceName");
@@ -236,6 +237,10 @@
                 if (json.status === "ok" && Array.isArray(json.signals)) {
                     setStatus("Terhubung", "emerald");
                     for (const sig of json.signals) {
+                        // Buat ID unik untuk setiap sinyal agar tidak diproses dua kali
+                        const sigKey = `${sig.id}_${sig.ts}_${sig.payload.type}`;
+                        if (processedSignals.has(sigKey)) continue;
+                        processedSignals.add(sigKey);
                         await handleSignal(sig.id, sig.payload);
                     }
                 }
@@ -264,20 +269,24 @@
                 if (!peers[peerId]) {
                     peers[peerId] = { name: payload.name, pc: null, dc: null, status: "discovered" };
                     renderPeers();
-                    // Agar tidak terjadi tabrakan offer, peer dengan ID lebih besar yang memulai koneksi
-                    if (myId > peerId) {
-                        initiateConnection(peerId);
-                    }
+                } else if (peers[peerId].name === "Perangkat") {
+                    peers[peerId].name = payload.name;
+                    renderPeers();
+                }
+                // Agar tidak terjadi tabrakan offer, peer dengan ID lebih besar yang memulai koneksi
+                if (myId > peerId && (!peers[peerId].pc || peers[peerId].status === "disconnected")) {
+                    initiateConnection(peerId);
                 }
             } else if (payload.type === "offer") {
                 const pc = createPeerConnection(peerId);
+                if (pc.signalingState !== "stable") return;
                 await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
                 const answer = await pc.createAnswer();
                 await pc.setLocalDescription(answer);
                 sendSignal(peerId, { type: "answer", sdp: answer });
             } else if (payload.type === "answer") {
                 const peer = peers[peerId];
-                if (peer && peer.pc) {
+                if (peer && peer.pc && peer.pc.signalingState === "have-local-offer") {
                     await peer.pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
                 }
             } else if (payload.type === "candidate") {
@@ -374,8 +383,12 @@
 
         // --- Kirim File ---
         async function sendFileToSelected(file) {
-            if (!selectedPeerId || !peers[selectedPeerId] || peers[selectedPeerId].status !== "connected") {
-                showToast("Pilih perangkat yang sudah terhubung terlebih dahulu!", true);
+            if (!selectedPeerId || !peers[selectedPeerId]) {
+                showToast("Pilih perangkat di atas terlebih dahulu!", true);
+                return;
+            }
+            if (peers[selectedPeerId].status !== "connected") {
+                showToast(`Masih menghubungkan ke ${peers[selectedPeerId].name}, tunggu status berubah menjadi "Siap".`, true);
                 return;
             }
             const dc = peers[selectedPeerId].dc;
@@ -511,6 +524,7 @@
             activeRoomLabel.textContent = currentRoom;
             peers = {};
             selectedPeerId = null;
+            processedSignals.clear();
             renderPeers();
             showToast(`Masuk ke ruangan ${currentRoom}`);
             startPolling();
