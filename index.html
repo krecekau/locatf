@@ -152,7 +152,8 @@
         const myId = "peer_" + Math.random().toString(36).substring(2, 9);
         const myName = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]} ${ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]}`;
         
-        let gasUrl = localStorage.getItem("localdrop_gas_url") || "";
+        const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbyUUTrAh7mWNpzAt5uelvMcgb0lWDfGCHXu8AQvUvT2WqW1DW1hMQgjlrnstww5hGxgOQ/exec";
+        let gasUrl = localStorage.getItem("localdrop_gas_url") || DEFAULT_GAS_URL;
         let currentRoom = "RUANG1";
         let pollingInterval = null;
         let peers = {}; // { peerId: { name, pc, dc, status } }
