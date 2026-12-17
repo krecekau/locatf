@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LocalDrop — Transfer File Lokal Cepat</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .radar-pulse {
+            animation: pulse-ring 2.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.6; }
+            100% { transform: scale(2.2); opacity: 0; }
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="border-b border-slate-800 bg-slate-900/60 backdrop-blur-md sticky top-0 z-20">
+        <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg leading-tight">LocalDrop</h1>
+                    <p class="text-[11px] text-slate-400">WebRTC P2P • GitHub Pages + GAS</p>
+                </div>
+            </div>
+            
+            <button id="openSettingsBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium flex items-center gap-1.5 transition border border-slate-700">
+                <svg class="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                Pengaturan GAS
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-6 flex flex-col gap-6">
+
+        <!-- Status & Room Bar -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+                <div>
+                    <p class="text-xs text-slate-400">Nama Perangkat Anda</p>
+                    <p id="myDeviceName" class="font-semibold text-indigo-400 text-base mt-0.5">Memuat...</p>
+                </div>
+                <span id="statusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                    Belum Konfigurasi
+                </span>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">
+                <div class="flex-1">
+                    <label for="roomInput" class="text-xs text-slate-400 block">Kode Ruangan (Harus Sama)</label>
+                    <input id="roomInput" type="text" value="RUANG1" maxlength="10" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-sm font-mono uppercase tracking-wider text-white w-full mt-1 focus:outline-none focus:border-indigo-500">
+                </div>
+                <button id="joinRoomBtn" class="mt-4 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold transition">
+                    Masuk
+                </button>
+            </div>
+        </div>
+
+        <!-- Radar / Peer List -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center relative overflow-hidden">
+            <h2 class="text-sm font-semibold text-slate-300 mb-4">Perangkat di Sekitar (Ruangan: <span id="activeRoomLabel" class="text-cyan-400 font-mono">RUANG1</span>)</h2>
+            
+            <div id="radarContainer" class="relative h-44 flex items-center justify-center">
+                <div class="absolute w-24 h-24 rounded-full border border-indigo-500/30 radar-pulse"></div>
+                <div class="absolute w-24 h-24 rounded-full border border-cyan-400/20 radar-pulse" style="animation-delay: 1s;"></div>
+                <div id="peersGrid" class="relative z-10 flex flex-wrap justify-center gap-4">
+                    <div id="noPeersMsg" class="text-xs text-slate-500 bg-slate-950/80 px-4 py-2 rounded-full border border-slate-800">
+                        Menunggu perangkat lain membuka halaman ini...
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- File Dropzone & Send Controls -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-semibold text-slate-300">Kirim File</h2>
+                <span id="selectedPeerLabel" class="text-xs text-slate-400">Pilih perangkat di atas terlebih dahulu</span>
+            </div>
+
+            <div id="dropzone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-2xl p-8 text-center transition cursor-pointer bg-slate-950/50">
+                <input id="fileInput" type="file" class="hidden" multiple>
+                <div class="w-12 h-12 mx-auto rounded-full bg-indigo-500/10 text-indigo-400 flex items-center justify-center mb-3">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                </div>
+                <p class="text-sm font-medium text-slate-200">Klik atau seret file ke sini</p>
+                <p class="text-xs text-slate-500 mt-1">Transfer langsung antar perangkat (P2P) tanpa batas ukuran</p>
+            </div>
+        </section>
+
+        <!-- Transfer Queue & History -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6">
+            <h2 class="text-sm font-semibold text-slate-300 mb-3">Aktivitas Transfer</h2>
+            <div id="transferList" class="flex flex-col gap-3">
+                <p id="emptyTransferMsg" class="text-xs text-slate-500 text-center py-4">Belum ada file yang dikirim atau diterima.</p>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <h3 class="text-lg font-bold text-white mb-1">Pengaturan Server</h3>
+            <p class="text-xs text-slate-400 mb-4">Masukkan URL Web App dari Google Apps Script (<code class="text-cyan-400">Code.gs</code>) Anda untuk menghubungkan perangkat.</p>
+            
+            <label for="gasUrlInput" class="block text-xs font-medium text-slate-300 mb-1">URL Google Apps Script</label>
+            <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/..../exec" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500 mb-4">
+            
+            <div class="flex justify-end gap-2">
+                <button id="closeSettingsBtn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium transition">Batal</button>
+                <button id="saveSettingsBtn" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">Simpan & Hubungkan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Toast / Message Box (Pengganti alert) -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 bg-slate-800 border border-slate-700 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-medium max-w-xs">
+    </div>
+
+    <script>
+        // --- State & Konfigurasi ---
+        const ADJECTIVES = ["Cepat", "Biru", "Kilat", "Pintar", "Surya", "Cerah"];
+        const ANIMALS = ["Kucing", "Elang", "Lumba", "Panda", "Rubah", "Rusa"];
+        const myId = "peer_" + Math.random().toString(36).substring(2, 9);
+        const myName = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]} ${ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]}`;
+        
+        let gasUrl = localStorage.getItem("localdrop_gas_url") || "";
+        let currentRoom = "RUANG1";
+        let pollingInterval = null;
+        let peers = {}; // { peerId: { name, pc, dc, status } }
+        let selectedPeerId = null;
+
+        // UI Elements
+        const myDeviceNameEl = document.getElementById("myDeviceName");
+        const statusBadgeEl = document.getElementById("statusBadge");
+        const peersGridEl = document.getElementById("peersGrid");
+        const noPeersMsgEl = document.getElementById("noPeersMsg");
+        const selectedPeerLabelEl = document.getElementById("selectedPeerLabel");
+        const transferListEl = document.getElementById("transferList");
+        const emptyTransferMsgEl = document.getElementById("emptyTransferMsg");
+        const settingsModal = document.getElementById("settingsModal");
+        const gasUrlInput = document.getElementById("gasUrlInput");
+        const roomInput = document.getElementById("roomInput");
+        const activeRoomLabel = document.getElementById("activeRoomLabel");
+
+        myDeviceNameEl.textContent = myName;
+        gasUrlInput.value = gasUrl;
+
+        // STUN Server gratis dari Google untuk membantu koneksi WebRTC
+        const rtcConfig = {
+            iceServers: [
+                { urls: "stun:stun.l.google.com:19302" },
+                { urls: "stun:stun1.l.google.com:19302" }
+            ]
+        };
+
+        // --- Fungsi Bantuan UI ---
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById("toast");
+            toast.textContent = msg;
+            toast.className = `fixed bottom-5 right-5 z-50 transition-all duration-300 px-4 py-3 rounded-xl shadow-2xl text-xs font-medium max-w-xs border ${
+                isError ? "bg-rose-950 border-rose-700 text-rose-200" : "bg-slate-800 border-slate-700 text-white"
+            } translate-y-0 opacity-100`;
+            setTimeout(() => {
+                toast.classList.add("translate-y-20", "opacity-0");
+            }, 3500);
+        }
+
+        function setStatus(text, color) {
+            const colors = {
+                amber: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+                emerald: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+                rose: "bg-rose-500/10 text-rose-400 border-rose-500/20"
+            };
+            const dot = {
+                amber: "bg-amber-400",
+                emerald: "bg-emerald-400",
+                rose: "bg-rose-400"
+            };
+            statusBadgeEl.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${colors[color]}`;
+            statusBadgeEl.innerHTML = `<span class="w-2 h-2 rounded-full ${dot[color]}"></span>${text}`;
+        }
+
+        function formatBytes(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        // --- Signaling via Google Apps Script ---
+        async function sendSignal(targetId, payload, action = "send") {
+            if (!gasUrl) return null;
+            try {
+                const res = await fetch(gasUrl, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        room: currentRoom,
+                        senderId: myId,
+                        targetId: targetId,
+                        action: action,
+                        payload: payload
+                    })
+                });
+                const json = await res.json();
+                if (json.status === "ok" && Array.isArray(json.signals)) {
+                    setStatus("Terhubung", "emerald");
+                    for (const sig of json.signals) {
+                        await handleSignal(sig.id, sig.payload);
+                    }
+                }
+            } catch (err) {
+                console.error("Signaling error:", err);
+                setStatus("Gagal Terhubung", "rose");
+            }
+        }
+
+        function startPolling() {
+            if (pollingInterval) clearInterval(pollingInterval);
+            if (!gasUrl) {
+                setStatus("Belum Konfigurasi", "amber");
+                return;
+            }
+            // Umumkan kehadiran ke ruangan
+            sendSignal("ALL", { type: "hello", name: myName });
+            pollingInterval = setInterval(() => {
+                sendSignal("ALL", { type: "hello", name: myName });
+            }, 4000);
+        }
+
+        // --- WebRTC Peer Handling ---
+        async function handleSignal(peerId, payload) {
+            if (payload.type === "hello") {
+                if (!peers[peerId]) {
+                    peers[peerId] = { name: payload.name, pc: null, dc: null, status: "discovered" };
+                    renderPeers();
+                    // Agar tidak terjadi tabrakan offer, peer dengan ID lebih besar yang memulai koneksi
+                    if (myId > peerId) {
+                        initiateConnection(peerId);
+                    }
+                }
+            } else if (payload.type === "offer") {
+                const pc = createPeerConnection(peerId);
+                await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                sendSignal(peerId, { type: "answer", sdp: answer });
+            } else if (payload.type === "answer") {
+                const peer = peers[peerId];
+                if (peer && peer.pc) {
+                    await peer.pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+                }
+            } else if (payload.type === "candidate") {
+                const peer = peers[peerId];
+                if (peer && peer.pc && payload.candidate) {
+                    try {
+                        await peer.pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+                    } catch (e) {}
+                }
+            }
+        }
+
+        function createPeerConnection(peerId) {
+            if (!peers[peerId]) peers[peerId] = { name: "Perangkat", pc: null, dc: null, status: "connecting" };
+            const pc = new RTCPeerConnection(rtcConfig);
+            peers[peerId].pc = pc;
+
+            pc.onicecandidate = (e) => {
+                if (e.candidate) {
+                    sendSignal(peerId, { type: "candidate", candidate: e.candidate });
+                }
+            };
+
+            pc.ondatachannel = (e) => {
+                setupDataChannel(peerId, e.channel);
+            };
+
+            return pc;
+        }
+
+        async function initiateConnection(peerId) {
+            const pc = createPeerConnection(peerId);
+            const dc = pc.createDataChannel("localdrop");
+            setupDataChannel(peerId, dc);
+
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            sendSignal(peerId, { type: "offer", sdp: offer });
+        }
+
+        function setupDataChannel(peerId, dc) {
+            peers[peerId].dc = dc;
+            dc.binaryType = "arraybuffer";
+
+            let incomingMeta = null;
+            let incomingChunks = [];
+            let receivedSize = 0;
+            let progressEl = null;
+
+            dc.onopen = () => {
+                peers[peerId].status = "connected";
+                renderPeers();
+                if (!selectedPeerId) {
+                    selectedPeerId = peerId;
+                    renderPeers();
+                }
+            };
+
+            dc.onclose = () => {
+                peers[peerId].status = "disconnected";
+                if (selectedPeerId === peerId) selectedPeerId = null;
+                renderPeers();
+            };
+
+            dc.onmessage = (event) => {
+                if (typeof event.data === "string") {
+                    const msg = JSON.parse(event.data);
+                    if (msg.type === "file-meta") {
+                        incomingMeta = msg;
+                        incomingChunks = [];
+                        receivedSize = 0;
+                        progressEl = createTransferUI(msg.name, msg.size, `Dari ${peers[peerId].name}`);
+                    }
+                } else {
+                    if (!incomingMeta) return;
+                    incomingChunks.push(event.data);
+                    receivedSize += event.data.byteLength;
+                    const percent = Math.round((receivedSize / incomingMeta.size) * 100);
+                    updateTransferUI(progressEl, percent);
+
+                    if (receivedSize >= incomingMeta.size) {
+                        const blob = new Blob(incomingChunks);
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = incomingMeta.name;
+                        a.click();
+                        showToast(`Menerima file: ${incomingMeta.name}`);
+                        incomingMeta = null;
+                    }
+                }
+            };
+        }
+
+        // --- Kirim File ---
+        async function sendFileToSelected(file) {
+            if (!selectedPeerId || !peers[selectedPeerId] || peers[selectedPeerId].status !== "connected") {
+                showToast("Pilih perangkat yang sudah terhubung terlebih dahulu!", true);
+                return;
+            }
+            const dc = peers[selectedPeerId].dc;
+            const targetName = peers[selectedPeerId].name;
+
+            // Kirim metadata file terlebih dahulu
+            dc.send(JSON.stringify({
+                type: "file-meta",
+                name: file.name,
+                size: file.size
+            }));
+
+            const progressEl = createTransferUI(file.name, file.size, `Ke ${targetName}`);
+            const chunkSize = 16384; // 16KB per chunk (aman untuk WebRTC)
+            let offset = 0;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                dc.send(e.target.result);
+                offset += e.target.result.byteLength;
+                const percent = Math.round((offset / file.size) * 100);
+                updateTransferUI(progressEl, percent);
+
+                if (offset < file.size) {
+                    // Jaga buffer agar tidak overload
+                    if (dc.bufferedAmount > 65536 * 8) {
+                        setTimeout(readSlice, 20);
+                    } else {
+                        readSlice();
+                    }
+                } else {
+                    showToast(`Selesai mengirim: ${file.name}`);
+                }
+            };
+
+            function readSlice() {
+                const slice = file.slice(offset, offset + chunkSize);
+                reader.readAsArrayBuffer(slice);
+            }
+            readSlice();
+        }
+
+        // --- Render UI ---
+        function renderPeers() {
+            const ids = Object.keys(peers);
+            if (ids.length === 0) {
+                peersGridEl.innerHTML = '';
+                peersGridEl.appendChild(noPeersMsgEl);
+                selectedPeerLabelEl.textContent = "Belum ada perangkat";
+                return;
+            }
+
+            peersGridEl.innerHTML = '';
+            ids.forEach(id => {
+                const p = peers[id];
+                const isSelected = selectedPeerId === id;
+                const isConnected = p.status === "connected";
+
+                const card = document.createElement("button");
+                card.className = `flex flex-col items-center p-3 rounded-2xl border transition w-28 ${
+                    isSelected 
+                        ? "bg-indigo-600/20 border-indigo-500 shadow-lg shadow-indigo-500/20" 
+                        : "bg-slate-800/80 border-slate-700 hover:border-slate-500"
+                }`;
+                card.innerHTML = `
+                    <div class="w-10 h-10 rounded-full flex items-center justify-center mb-1.5 ${isConnected ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-700 text-slate-400'}">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                        </svg>
+                    </div>
+                    <span class="text-xs font-semibold truncate w-full">${p.name}</span>
+                    <span class="text-[10px] ${isConnected ? 'text-emerald-400' : 'text-amber-400'}">${isConnected ? 'Siap' : 'Menghubungkan...'}</span>
+                `;
+                card.onclick = () => {
+                    selectedPeerId = id;
+                    renderPeers();
+                };
+                peersGridEl.appendChild(card);
+            });
+
+            if (selectedPeerId && peers[selectedPeerId]) {
+                selectedPeerLabelEl.textContent = `Tujuan: ${peers[selectedPeerId].name}`;
+            }
+        }
+
+        function createTransferUI(name, size, direction) {
+            emptyTransferMsgEl.classList.add("hidden");
+            const el = document.createElement("div");
+            el.className = "bg-slate-950 border border-slate-800 rounded-xl p-3";
+            el.innerHTML = `
+                <div class="flex justify-between items-center text-xs mb-1.5">
+                    <span class="font-medium text-slate-200 truncate pr-2">${name}</span>
+                    <span class="text-slate-400 shrink-0">${formatBytes(size)} • ${direction}</span>
+                </div>
+                <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                    <div class="bg-gradient-to-r from-indigo-500 to-cyan-400 h-2 rounded-full transition-all duration-150" style="width: 0%"></div>
+                </div>
+            `;
+            transferListEl.prepend(el);
+            return el.querySelector("div > div");
+        }
+
+        function updateTransferUI(barEl, percent) {
+            if (barEl) barEl.style.width = `${percent}%`;
+        }
+
+        // --- Event Listeners ---
+        document.getElementById("openSettingsBtn").onclick = () => {
+            settingsModal.classList.remove("hidden");
+            settingsModal.classList.add("flex");
+        };
+        document.getElementById("closeSettingsBtn").onclick = () => {
+            settingsModal.classList.add("hidden");
+            settingsModal.classList.remove("flex");
+        };
+        document.getElementById("saveSettingsBtn").onclick = () => {
+            const val = gasUrlInput.value.trim();
+            if (!val.startsWith("https://script.google.com/")) {
+                showToast("URL Google Apps Script tidak valid!", true);
+                return;
+            }
+            gasUrl = val;
+            localStorage.setItem("localdrop_gas_url", gasUrl);
+            settingsModal.classList.add("hidden");
+            settingsModal.classList.remove("flex");
+            showToast("URL disimpan! Mencari perangkat...");
+            startPolling();
+        };
+
+        document.getElementById("joinRoomBtn").onclick = () => {
+            const newRoom = roomInput.value.trim().toUpperCase() || "RUANG1";
+            currentRoom = newRoom;
+            activeRoomLabel.textContent = currentRoom;
+            peers = {};
+            selectedPeerId = null;
+            renderPeers();
+            showToast(`Masuk ke ruangan ${currentRoom}`);
+            startPolling();
+        };
+
+        const dropzone = document.getElementById("dropzone");
+        const fileInput = document.getElementById("fileInput");
+
+        dropzone.onclick = () => fileInput.click();
+        fileInput.onchange = (e) => {
+            for (const file of e.target.files) sendFileToSelected(file);
+            fileInput.value = "";
+        };
+
+        dropzone.ondragover = (e) => {
+            e.preventDefault();
+            dropzone.classList.add("border-indigo-500", "bg-indigo-500/5");
+        };
+        dropzone.ondragleave = () => {
+            dropzone.classList.remove("border-indigo-500", "bg-indigo-500/5");
+        };
+        dropzone.ondrop = (e) => {
+            e.preventDefault();
+            dropzone.classList.remove("border-indigo-500", "bg-indigo-500/5");
+            for (const file of e.dataTransfer.files) sendFileToSelected(file);
+        };
+
+        // Mulai otomatis jika URL GAS sudah pernah disimpan
+        window.onload = () => {
+            if (gasUrl) {
+                startPolling();
+            }
+        };
+    </script>
+</body>
+</html>
