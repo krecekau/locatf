@@ -292,20 +292,25 @@
         async function handleSignal(peerId, payload) {
             if (payload.type === "hello") {
                 if (!peers[peerId]) {
-                    peers[peerId] = { name: payload.name, pc: null, dc: null, status: "discovered" };
+                    peers[peerId] = { name: payload.name, pc: null, dc: null, status: "discovered", pendingCandidates: [] };
                     renderPeers();
                 } else if (peers[peerId].name === "Perangkat") {
                     peers[peerId].name = payload.name;
                     renderPeers();
                 }
                 // Agar tidak terjadi tabrakan offer, peer dengan ID lebih besar yang memulai koneksi
-                if (myId > peerId && (!peers[peerId].pc || peers[peerId].status === "disconnected")) {
+                if (myId > peerId && (!peers[peerId].pc || peers[peerId].status === "disconnected" || peers[peerId].status === "failed")) {
                     initiateConnection(peerId);
                 }
             } else if (payload.type === "offer") {
                 const pc = createPeerConnection(peerId);
-                if (pc.signalingState !== "stable") return;
+                // Cegah overwrite jika koneksi sudah stabil/terhubung
+                if (pc.connectionState === "connected" || pc.iceConnectionState === "connected") return;
+                if (pc.signalingState !== "stable") {
+                    try { await pc.setLocalDescription({ type: "rollback" }); } catch (e) {}
+                }
                 await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+                await flushPendingCandidates(peerId);
                 const answer = await pc.createAnswer();
                 await pc.setLocalDescription(answer);
                 sendSignal(peerId, { type: "answer", sdp: answer });
@@ -313,26 +318,74 @@
                 const peer = peers[peerId];
                 if (peer && peer.pc && peer.pc.signalingState === "have-local-offer") {
                     await peer.pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+                    await flushPendingCandidates(peerId);
                 }
             } else if (payload.type === "candidate") {
                 const peer = peers[peerId];
-                if (peer && peer.pc && payload.candidate) {
-                    try {
-                        await peer.pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
-                    } catch (e) {}
+                if (!peer) {
+                    peers[peerId] = { name: "Perangkat", pc: null, dc: null, status: "connecting", pendingCandidates: [] };
+                }
+                if (payload.candidate) {
+                    if (peers[peerId].pc && peers[peerId].pc.remoteDescription && peers[peerId].pc.remoteDescription.type) {
+                        try {
+                            await peers[peerId].pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+                        } catch (e) {
+                            console.warn("Gagal tambah candidate:", e);
+                        }
+                    } else {
+                        // Tampung dulu jika offer/answer belum selesai diproses
+                        peers[peerId].pendingCandidates.push(payload.candidate);
+                    }
+                }
+            }
+        }
+
+        async function flushPendingCandidates(peerId) {
+            const peer = peers[peerId];
+            if (!peer || !peer.pc || !peer.pendingCandidates) return;
+            while (peer.pendingCandidates.length > 0) {
+                const cand = peer.pendingCandidates.shift();
+                try {
+                    await peer.pc.addIceCandidate(new RTCIceCandidate(cand));
+                } catch (e) {
+                    console.warn("Gagal flush candidate:", e);
                 }
             }
         }
 
         function createPeerConnection(peerId) {
-            if (!peers[peerId]) peers[peerId] = { name: "Perangkat", pc: null, dc: null, status: "connecting" };
+            if (!peers[peerId]) {
+                peers[peerId] = { name: "Perangkat", pc: null, dc: null, status: "connecting", pendingCandidates: [] };
+            }
+            // Jangan buat ulang jika PC lama masih aktif / mencoba terhubung
+            if (peers[peerId].pc && peers[peerId].pc.iceConnectionState !== "failed" && peers[peerId].pc.iceConnectionState !== "closed") {
+                return peers[peerId].pc;
+            }
+            if (peers[peerId].pc) {
+                try { peers[peerId].pc.close(); } catch (e) {}
+            }
+
             const pc = new RTCPeerConnection(rtcConfig);
             peers[peerId].pc = pc;
+            peers[peerId].status = "connecting";
 
             pc.onicecandidate = (e) => {
                 if (e.candidate) {
                     sendSignal(peerId, { type: "candidate", candidate: e.candidate });
                 }
+            };
+
+            pc.oniceconnectionstatechange = () => {
+                const state = pc.iceConnectionState;
+                console.log(`ICE state [${peerId}]:`, state);
+                if (state === "connected" || state === "completed") {
+                    if (peers[peerId].dc && peers[peerId].dc.readyState === "open") {
+                        peers[peerId].status = "connected";
+                    }
+                } else if (state === "failed" || state === "disconnected") {
+                    peers[peerId].status = "failed";
+                }
+                renderPeers();
             };
 
             pc.ondatachannel = (e) => {
@@ -344,6 +397,7 @@
 
         async function initiateConnection(peerId) {
             const pc = createPeerConnection(peerId);
+            if (pc.signalingState !== "stable") return;
             const dc = pc.createDataChannel("localdrop");
             setupDataChannel(peerId, dc);
 
@@ -485,10 +539,15 @@
                         </svg>
                     </div>
                     <span class="text-xs font-semibold truncate w-full">${p.name}</span>
-                    <span class="text-[10px] ${isConnected ? 'text-emerald-400' : 'text-amber-400'}">${isConnected ? 'Siap' : 'Menghubungkan...'}</span>
+                    <span class="text-[10px] ${isConnected ? 'text-emerald-400' : (p.status === 'failed' ? 'text-rose-400' : 'text-amber-400')}">${isConnected ? 'Siap' : (p.status === 'failed' ? 'Gagal (Klik Ulang)' : 'Menghubungkan...')}</span>
                 `;
                 card.onclick = () => {
                     selectedPeerId = id;
+                    if (p.status === "failed" || p.status === "disconnected") {
+                        peers[id].status = "connecting";
+                        if (peers[id].pc) { try { peers[id].pc.close(); } catch (e) {} peers[id].pc = null; }
+                        initiateConnection(id);
+                    }
                     renderPeers();
                 };
                 peersGridEl.appendChild(card);
