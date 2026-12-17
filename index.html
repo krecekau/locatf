@@ -100,26 +100,41 @@
         <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6">
             <div class="flex items-center justify-between mb-3">
                 <h2 class="text-sm font-semibold text-slate-300">Kirim File</h2>
-                <span id="selectedPeerLabel" class="text-xs text-slate-400">Pilih perangkat di atas terlebih dahulu</span>
+                <span class="text-xs text-slate-400">Tujuan: <strong id="selectedPeerLabel" class="text-indigo-400">Belum ada perangkat</strong></span>
             </div>
 
-            <div id="dropzone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-2xl p-8 text-center transition cursor-pointer bg-slate-950/50">
-                <input id="fileInput" type="file" class="hidden" multiple>
-                <div class="w-12 h-12 mx-auto rounded-full bg-indigo-500/10 text-indigo-400 flex items-center justify-center mb-3">
+            <div id="dropzone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-2xl p-8 text-center cursor-pointer transition bg-slate-950/50">
+                <input id="fileInput" type="file" multiple class="hidden">
+                <div class="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center mx-auto mb-3">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                     </svg>
                 </div>
                 <p class="text-sm font-medium text-slate-200">Klik atau seret file ke sini</p>
-                <p class="text-xs text-slate-500 mt-1">Transfer langsung antar perangkat (P2P) tanpa batas ukuran</p>
+                <p class="text-xs text-slate-500 mt-1">Mendukung semua jenis file • Transfer langsung antar perangkat (P2P)</p>
             </div>
         </section>
 
-        <!-- Transfer Queue & History -->
-        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-            <h2 class="text-sm font-semibold text-slate-300 mb-3">Aktivitas Transfer</h2>
-            <div id="transferList" class="flex flex-col gap-3">
-                <p id="emptyTransferMsg" class="text-xs text-slate-500 text-center py-4">Belum ada file yang dikirim atau diterima.</p>
+        <!-- Transfer Queue & History (Dipisah Kirim & Terima) -->
+        <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+                <div class="flex items-center gap-2 mb-3">
+                    <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+                    <h2 class="text-sm font-semibold text-slate-300">File Dikirim (Send)</h2>
+                </div>
+                <div id="sentList" class="flex flex-col gap-3">
+                    <p id="emptySentMsg" class="text-xs text-slate-500 text-center py-4">Belum ada file yang dikirim.</p>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+                <div class="flex items-center gap-2 mb-3">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <h2 class="text-sm font-semibold text-slate-300">File Diterima (Receive)</h2>
+                </div>
+                <div id="receivedList" class="flex flex-col gap-3">
+                    <p id="emptyReceivedMsg" class="text-xs text-slate-500 text-center py-4">Belum ada file yang diterima.</p>
+                </div>
             </div>
         </section>
 
@@ -149,8 +164,16 @@
         // --- State & Konfigurasi ---
         const ADJECTIVES = ["Cepat", "Biru", "Kilat", "Pintar", "Surya", "Cerah"];
         const ANIMALS = ["Kucing", "Elang", "Lumba", "Panda", "Rubah", "Rusa"];
-        const myId = "peer_" + Math.random().toString(36).substring(2, 9);
-        const myName = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]} ${ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]}`;
+        
+        // Simpan profil perangkat di localStorage agar tidak berubah saat di-refresh
+        let myId = localStorage.getItem("localdrop_my_id");
+        let myName = localStorage.getItem("localdrop_my_name");
+        if (!myId || !myName) {
+            myId = "peer_" + Math.random().toString(36).substring(2, 9);
+            myName = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]} ${ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]}`;
+            localStorage.setItem("localdrop_my_id", myId);
+            localStorage.setItem("localdrop_my_name", myName);
+        }
         
         const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbyUUTrAh7mWNpzAt5uelvMcgb0lWDfGCHXu8AQvUvT2WqW1DW1hMQgjlrnstww5hGxgOQ/exec";
         let gasUrl = localStorage.getItem("localdrop_gas_url") || DEFAULT_GAS_URL;
@@ -166,8 +189,10 @@
         const peersGridEl = document.getElementById("peersGrid");
         const noPeersMsgEl = document.getElementById("noPeersMsg");
         const selectedPeerLabelEl = document.getElementById("selectedPeerLabel");
-        const transferListEl = document.getElementById("transferList");
-        const emptyTransferMsgEl = document.getElementById("emptyTransferMsg");
+        const sentListEl = document.getElementById("sentList");
+        const emptySentMsgEl = document.getElementById("emptySentMsg");
+        const receivedListEl = document.getElementById("receivedList");
+        const emptyReceivedMsgEl = document.getElementById("emptyReceivedMsg");
         const settingsModal = document.getElementById("settingsModal");
         const gasUrlInput = document.getElementById("gasUrlInput");
         const roomInput = document.getElementById("roomInput");
@@ -358,7 +383,7 @@
                         incomingMeta = msg;
                         incomingChunks = [];
                         receivedSize = 0;
-                        progressEl = createTransferUI(msg.name, msg.size, `Dari ${peers[peerId].name}`);
+                        progressEl = createTransferUI(msg.name, msg.size, `Dari ${peers[peerId].name}`, "receive");
                     }
                 } else {
                     if (!incomingMeta) return;
@@ -401,7 +426,7 @@
                 size: file.size
             }));
 
-            const progressEl = createTransferUI(file.name, file.size, `Ke ${targetName}`);
+            const progressEl = createTransferUI(file.name, file.size, `Ke ${targetName}`, "send");
             const chunkSize = 16384; // 16KB per chunk (aman untuk WebRTC)
             let offset = 0;
 
@@ -470,12 +495,18 @@
             });
 
             if (selectedPeerId && peers[selectedPeerId]) {
-                selectedPeerLabelEl.textContent = `Tujuan: ${peers[selectedPeerId].name}`;
+                selectedPeerLabelEl.textContent = peers[selectedPeerId].name;
+            } else {
+                selectedPeerLabelEl.textContent = "Belum ada perangkat";
             }
         }
 
-        function createTransferUI(name, size, direction) {
-            emptyTransferMsgEl.classList.add("hidden");
+        function createTransferUI(name, size, direction, type = "send") {
+            const targetList = type === "receive" ? receivedListEl : sentListEl;
+            const emptyMsg = type === "receive" ? emptyReceivedMsgEl : emptySentMsgEl;
+            const barColor = type === "receive" ? "from-emerald-500 to-teal-400" : "from-indigo-500 to-cyan-400";
+
+            emptyMsg.classList.add("hidden");
             const el = document.createElement("div");
             el.className = "bg-slate-950 border border-slate-800 rounded-xl p-3";
             el.innerHTML = `
@@ -484,10 +515,10 @@
                     <span class="text-slate-400 shrink-0">${formatBytes(size)} • ${direction}</span>
                 </div>
                 <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                    <div class="bg-gradient-to-r from-indigo-500 to-cyan-400 h-2 rounded-full transition-all duration-150" style="width: 0%"></div>
+                    <div class="bg-gradient-to-r ${barColor} h-2 rounded-full transition-all duration-150" style="width: 0%"></div>
                 </div>
             `;
-            transferListEl.prepend(el);
+            targetList.prepend(el);
             return el.querySelector("div > div");
         }
 
